@@ -117,7 +117,7 @@ jobs:
           ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c:a pcm_s16le vi_dub.wav
           ffprobe -v error -show_entries format=duration -of csv=p=0 vi_dub.wav
           ffmpeg -y -v error -i video.mp4 -i vi_dub.wav \
-            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 128k -shortest dubbed.mp4
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 128k dubbed.mp4
           ls -lh dubbed.mp4 vi_dub.wav
 
       - name: Upload dubbed video

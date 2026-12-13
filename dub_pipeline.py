@@ -85,24 +85,59 @@ def mode_subs():
     print("wrote vi.srt")
 
 
+def ts_seconds(ts):
+    h, m, rest = ts.replace(",", ".").split(":")
+    return int(h) * 3600 + int(m) * 60 + float(rest)
+
+
+def write_silence(path, seconds, params):
+    import wave
+
+    with wave.open(path, "wb") as w:
+        w.setparams(params)
+        frames = b"\x00" * int(seconds * params.framerate) * params.nchannels * params.sampwidth
+        w.writeframes(frames)
+
+
 def mode_tts():
     import os
+    import wave
 
     from vieneu import Vieneu
 
     voice = os.environ.get("TTS_VOICE") or "Trúc Ly"
     lines = [l for l in load_lines("vi-segments.txt")]
+    # Original timings (if present) let us place each dubbed segment at
+    # its source timestamp with silence gaps, preserving sync for the
+    # whole video instead of concatenating speech back-to-back.
+    segs = []
+    try:
+        segs = json.load(open("segments.json", encoding="utf-8"))
+    except FileNotFoundError:
+        pass
     tts = Vieneu(backend="onnx", mode="v3turbo", precision="int8")
     concat = []
-    total_audio = 0.0
     t_start = time.time()
     idx = 0
+    prev_end = 0.0
+    wav_params = None
     for i, line in enumerate(lines):
         if not line.strip():
             continue
         audio = tts.infer(line, voice=voice)
         out = f"seg-{idx:04d}.wav"
         tts.save(audio, out)
+        if wav_params is None:
+            with wave.open(out, "rb") as w:
+                wav_params = w.getparams()
+        if segs and i < len(segs):
+            start = ts_seconds(segs[i]["start"])
+            gap = start - prev_end
+            if gap > 0.05:
+                silence = f"silence-{idx:04d}.wav"
+                write_silence(silence, gap, wav_params)
+                concat.append(silence)
+            prev_end = ts_seconds(segs[i]["end"])
         concat.append(out)
         idx += 1
         if idx == 1 or idx % 20 == 0:
