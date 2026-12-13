@@ -53,6 +53,8 @@ jobs:
           mkdir -p models
           curl -fL -o "models/ggml-${MODEL}.bin" \
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${MODEL}.bin"
+          curl -fL -o "models/ggml-silero-v6.2.0.bin" \
+            "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin"
           ls -lh models
 
       - name: Prepare 16 kHz mono wav
@@ -79,6 +81,7 @@ jobs:
           LANG_ARGS=""
           if [ "$LANGUAGE" != "auto" ]; then LANG_ARGS="-l $LANGUAGE"; fi
           "$BIN" -m "models/ggml-${MODEL}.bin" -f audio16k.wav $LANG_ARGS \
+            --vad -vm models/ggml-silero-v6.2.0.bin \
             -t "$(nproc)" -otxt -osrt -ovtt -of transcript
           echo "===== TRANSCRIPT ====="
           cat transcript.txt
