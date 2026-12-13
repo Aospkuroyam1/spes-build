@@ -46,13 +46,12 @@ jobs:
           # its .git objects exceeds that and dies mid-sync. Sync in
           # batches of 25 projects and delete each batch's VCS objects
           # right away, so peak usage stays near the worktree size.
-          # Also skip cts and the darwin-x86 prebuilts (never used by a
-          # device ROM build). cts is stubbed below: syncing it makes
-          # soong analysis OOM (run 49105849409, soong_build Killed),
-          # skipping it bare breaks analysis on the one cts-defined
-          # defaults module referenced outside cts (run 49103382815).
+          # Also skip the darwin-x86 prebuilts (never used on Linux).
+          # cts is synced but pruned below: its full Android.bp graph
+          # (1804 files / 2563 modules) OOMs soong analysis
+          # (run 49105849409, soong_build Killed).
           repo list -a -p > ../projects.txt
-          grep -v -E '^(cts|prebuilts/bazel/darwin-x86_64|prebuilts/clang/host/darwin-x86|prebuilts/go/darwin-x86)$' \
+          grep -v -E '^(prebuilts/bazel/darwin-x86_64|prebuilts/clang/host/darwin-x86|prebuilts/go/darwin-x86)$' \
             ../projects.txt > ../projects.linux.txt
           mv ../projects.linux.txt ../projects.txt
           wc -l ../projects.txt
@@ -93,16 +92,39 @@ jobs:
             sync_batch
           fi
           echo "=== sync complete"
-          # Stub the cts tree with just its root Android.bp (four
-          # java_defaults modules and nothing else): modules outside
-          # cts reference them, e.g. SafetyCenter test resources ->
-          # mts-target-sdk-version-current (run 49103382815) and
-          # sts-host-util -> cts_error_prone_rules (run 49108129977).
-          # Fetch the exact upstream file at the synced cts revision.
-          mkdir -p cts
-          curl -fsSL "https://android.googlesource.com/platform/cts/+/refs/tags/android-platform-13.0.0_r14/Android.bp?format=TEXT" \
-            | base64 -d > cts/Android.bp
-          grep -c java_defaults cts/Android.bp
+          # Prune cts Android.bp files to the closure outside modules
+          # actually reference: root defaults (mts-*, cts_*) plus
+          # cts/libs and their cts-internal dependencies (21 files of
+          # 1804 at android-platform-13.0.0_r14; recompute if the
+          # manifest bumps the cts revision). Sources stay in place,
+          # only the .bp files soong would analyze are removed.
+          printf '%s\n' \
+            'cts/Android.bp' \
+            'cts/common/device-side/util-axt/Android.bp' \
+            'cts/hostsidetests/appsecurity/certs/pkgsigverify/Android.bp' \
+            'cts/libs/deviceutillegacy/Android.bp' \
+            'cts/libs/hardware/Android.bp' \
+            'cts/libs/helpers/core/Android.bp' \
+            'cts/libs/helpers/core/tests/Android.bp' \
+            'cts/libs/helpers/interfaces/Android.bp' \
+            'cts/libs/input/Android.bp' \
+            'cts/libs/install/Android.bp' \
+            'cts/libs/install/testapp/signing/Android.bp' \
+            'cts/libs/json/Android.bp' \
+            'cts/libs/json/fuzzers/Android.bp' \
+            'cts/libs/midi/Android.bp' \
+            'cts/libs/rollback/Android.bp' \
+            'cts/libs/runner/Android.bp' \
+            'cts/libs/shim/Android.bp' \
+            'cts/libs/testserver/Android.bp' \
+            'cts/libs/view/Android.bp' \
+            'cts/libs/vogar-expect/Android.bp' \
+            'cts/tests/core/runner-axt/Android.bp' \
+            > ../cts-keep.txt
+          find cts -name Android.bp | sort > ../cts-all.txt
+          sort -u ../cts-keep.txt > ../cts-keep-sorted.txt
+          wc -l ../cts-all.txt ../cts-keep-sorted.txt
+          comm -23 ../cts-all.txt ../cts-keep-sorted.txt | xargs -r rm -f
           df -h .
           du -sh . 2>/dev/null || true
           find . -name .git -exec rm -rf {} + 2>/dev/null || true
