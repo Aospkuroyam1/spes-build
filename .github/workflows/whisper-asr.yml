@@ -73,7 +73,8 @@ jobs:
           MODEL: ${{ inputs.model }}
           LANGUAGE: ${{ inputs.language }}
         run: |
-          BIN=$(find wc/build/bin -type f \( -name whisper-cli -o -name main \) | head -1)
+          BIN="wc/build/bin/whisper-cli"
+          [ -x "$BIN" ] || BIN=$(find wc/build/bin -type f -name main | head -1)
           echo "whisper binary: $BIN"
           LANG_ARGS=""
           if [ "$LANGUAGE" != "auto" ]; then LANG_ARGS="-l $LANGUAGE"; fi
