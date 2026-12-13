@@ -43,27 +43,33 @@ def mode_parse():
 
 
 def mode_translate():
-    from deep_translator import GoogleTranslator
+    # Offline Argos Translate (CTranslate2/Marian models), no API and
+    # no rate limit. Google Translate via deep-translator was tried
+    # first and spammed 429 retries from the datacenter IP for 27+
+    # minutes (cancelled run 49123898670), so translate locally:
+    # id -> en -> vi (no direct id->vi Argos package).
+    import argostranslate.package as pkg
+    import argostranslate.translate as tr
+
+    installed = {(p.from_code, p.to_code) for p in pkg.get_installed_packages()}
+    for a, b in [("id", "en"), ("en", "vi")]:
+        if (a, b) not in installed:
+            cand = next(
+                p for p in pkg.get_available_packages() if p.from_code == a and p.to_code == b
+            )
+            print(f"downloading argos package {a}->{b} ...", flush=True)
+            pkg.install_from_path(cand.download())
 
     lines = load_lines("segments.txt")
-    tr = GoogleTranslator(source="id", target="vi")
     out = []
     for i, line in enumerate(lines):
         if not line.strip():
             out.append("")
             continue
-        for attempt in range(3):
-            try:
-                out.append(tr.translate(line))
-                break
-            except Exception as e:
-                print(f"[{i}] retry {attempt}: {e}", flush=True)
-                time.sleep(2 * (attempt + 1))
-        else:
-            out.append(line)
+        en = tr.translate(line, "id", "en")
+        out.append(tr.translate(en, "en", "vi"))
         if i % 20 == 0:
             print(f"translated {i}/{len(lines)}", flush=True)
-        time.sleep(0.1)
     with open("vi-segments.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
     print(f"translated {len(out)} segments")

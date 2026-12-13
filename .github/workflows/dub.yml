@@ -36,7 +36,7 @@ jobs:
       - name: Checkout spes-build
         uses: actions/checkout@v4
 
-      - name: Install tools (ffmpeg, cmake, yt-dlp, deno, vieneu, deep-translator)
+      - name: Install tools (ffmpeg, cmake, yt-dlp, deno, vieneu, argostranslate)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg cmake build-essential python3 python3-pip python3-venv curl unzip
@@ -44,7 +44,7 @@ jobs:
           sudo unzip -o /tmp/deno.zip -d /usr/local/bin
           python3 -m venv venv
           ./venv/bin/pip install -q --upgrade pip
-          ./venv/bin/pip install -q yt-dlp yt-dlp-ejs vieneu deep-translator
+          ./venv/bin/pip install -q yt-dlp yt-dlp-ejs vieneu argostranslate
           yt-dlp --version || ./venv/bin/yt-dlp --version
           deno --version | head -1
 
