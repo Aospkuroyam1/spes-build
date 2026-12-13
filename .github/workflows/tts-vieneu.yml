@@ -1,0 +1,64 @@
+name: VieNeu TTS playground
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Text to synthesize"
+        type: string
+        default: "Xin chào! Đây là bài kiểm thử VieNeu-TTS v3 Turbo trên Incredibuild, giọng nói tiếng Việt nghe có tự nhiên không nhỉ?"
+      voice:
+        description: "Preset voice name (empty = default voice). See log for the list."
+        type: string
+        default: ""
+      mode:
+        description: "Model mode"
+        type: choice
+        default: v3turbo
+        options:
+          - v3turbo
+          - v3nano
+      precision:
+        description: "ONNX precision (int8 needs AVX512-VNNI; turbo only)"
+        type: choice
+        default: fp32
+        options:
+          - fp32
+          - int8
+
+permissions:
+  contents: read
+
+jobs:
+  synthesize:
+    name: Synthesize (${{ inputs.mode }}/${{ inputs.precision }})
+    runs-on: incredibuild-ubuntu-2204
+    timeout-minutes: 30
+    steps:
+      - name: Checkout spes-build
+        uses: actions/checkout@v4
+
+      - name: Install vieneu (torch-free ONNX)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3 python3-pip python3-venv
+          python3 -m venv venv
+          ./venv/bin/pip install -q --upgrade pip
+          ./venv/bin/pip install vieneu
+          ./venv/bin/python -c "import vieneu, onnxruntime; print('vieneu OK, onnxruntime', onnxruntime.__version__)"
+
+      - name: Synthesize
+        env:
+          TTS_TEXT: ${{ inputs.text }}
+          TTS_VOICE: ${{ inputs.voice }}
+          TTS_MODE: ${{ inputs.mode }}
+          TTS_PRECISION: ${{ inputs.precision }}
+        run: ./venv/bin/python tts_demo.py
+
+      - name: Upload audio
+        uses: actions/upload-artifact@v4
+        with:
+          name: vieneu-${{ inputs.mode }}-${{ inputs.precision }}-${{ github.run_number }}
+          path: output*.wav
+          if-no-files-found: error
+          retention-days: 7
