@@ -94,8 +94,9 @@ jobs:
           echo "=== sync complete"
           # Prune cts Android.bp files to the closure outside modules
           # actually reference: root defaults (mts-*, cts_*) plus
-          # cts/libs and their cts-internal dependencies (21 files of
-          # 1804 at android-platform-13.0.0_r14; recompute if the
+          # cts/libs and their cts-internal dependencies (22 files of
+          # 1804 at android-platform-13.0.0_r14, incl. cts-tradefed
+          # for TimeZoneData/FastDeploy tests; recompute if the
           # manifest bumps the cts revision). Sources stay in place,
           # only the .bp files soong would analyze are removed.
           printf '%s\n' \
@@ -119,6 +120,7 @@ jobs:
             'cts/libs/testserver/Android.bp' \
             'cts/libs/view/Android.bp' \
             'cts/libs/vogar-expect/Android.bp' \
+            'cts/tools/cts-tradefed/Android.bp' \
             'cts/tests/core/runner-axt/Android.bp' \
             > ../cts-keep.txt
           find cts -name Android.bp | sort > ../cts-all.txt
