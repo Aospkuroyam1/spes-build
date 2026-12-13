@@ -93,20 +93,16 @@ jobs:
             sync_batch
           fi
           echo "=== sync complete"
-          # Stub for the cts-defined defaults module referenced by
-          # packages/modules/Permission (SafetyCenter test resources).
-          # Mirrors platform/cts/Android.bp at android-platform-13.0.0_r14.
+          # Stub the cts tree with just its root Android.bp (four
+          # java_defaults modules and nothing else): modules outside
+          # cts reference them, e.g. SafetyCenter test resources ->
+          # mts-target-sdk-version-current (run 49103382815) and
+          # sts-host-util -> cts_error_prone_rules (run 49108129977).
+          # Fetch the exact upstream file at the synced cts revision.
           mkdir -p cts
-          printf '%s\n' \
-            'package {' \
-            '    default_applicable_licenses: ["Android-Apache-2.0"],' \
-            '}' \
-            '' \
-            'java_defaults {' \
-            '    name: "mts-target-sdk-version-current",' \
-            '    target_sdk_version: "10000",' \
-            '    visibility: ["//visibility:public"],' \
-            '}' > cts/Android.bp
+          curl -fsSL "https://android.googlesource.com/platform/cts/+/refs/tags/android-platform-13.0.0_r14/Android.bp?format=TEXT" \
+            | base64 -d > cts/Android.bp
+          grep -c java_defaults cts/Android.bp
           df -h .
           du -sh . 2>/dev/null || true
           find . -name .git -exec rm -rf {} + 2>/dev/null || true
