@@ -1,0 +1,107 @@
+name: Dub video (Whisper + VieNeu Truc Ly)
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "YouTube URL"
+        type: string
+        default: "https://www.youtube.com/watch?v=ZBJZvT2WCQc"
+      voice:
+        description: "VieNeu preset voice"
+        type: string
+        default: "Trúc Ly"
+      asr_language:
+        description: "Audio language code for Whisper"
+        type: string
+        default: "id"
+
+permissions:
+  contents: read
+
+jobs:
+  dub:
+    name: Dub with ${{ inputs.voice }}
+    runs-on: incredibuild-ubuntu-2204
+    timeout-minutes: 120
+    steps:
+      - name: Checkout spes-build
+        uses: actions/checkout@v4
+
+      - name: Install tools (ffmpeg, cmake, yt-dlp, deno, vieneu, deep-translator)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg cmake build-essential python3 python3-pip python3-venv curl unzip
+          curl -fsSL https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip -o /tmp/deno.zip
+          sudo unzip -o /tmp/deno.zip -d /usr/local/bin
+          python3 -m venv venv
+          ./venv/bin/pip install -q --upgrade pip
+          ./venv/bin/pip install -q yt-dlp vieneu deep-translator
+          yt-dlp --version || ./venv/bin/yt-dlp --version
+          deno --version | head -1
+
+      - name: Download audio + video (720p)
+        env:
+          URL: ${{ inputs.url }}
+        run: |
+          ./venv/bin/yt-dlp --js-runtimes deno -f "bv*[height<=720]+ba/b[height<=720]/b" \
+            --merge-output-format mp4 -o "video.%(ext)s" "$URL"
+          ls -lh video.*
+
+      - name: Build whisper.cpp and transcribe
+        env:
+          LANG_ID: ${{ inputs.asr_language }}
+        run: |
+          git clone --depth=1 https://github.com/ggml-org/whisper.cpp.git wc
+          cmake -S wc -B wc/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build wc/build -j"$(nproc)" --target whisper-cli
+          curl -fL -o ggml-large-v3-turbo-q8_0.bin \
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
+          ffmpeg -y -v error -i video.mp4 -vn -ar 16000 -ac 1 -c:a pcm_s16le audio16k.wav
+          wc/build/bin/whisper-cli -m ggml-large-v3-turbo-q8_0.bin -f audio16k.wav \
+            -l "$LANG_ID" -t "$(nproc)" -osrt -otxt -of transcript
+          head -20 transcript.txt
+
+      - name: Parse segments and translate id -> vi
+        run: |
+          ./venv/bin/python dub_pipeline.py parse
+          ./venv/bin/python dub_pipeline.py translate
+          ./venv/bin/python dub_pipeline.py subs
+          head -20 vi-segments.txt
+
+      - name: Upload intermediate (source transcript + vi text)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dub-text-${{ github.run_number }}
+          path: |
+            transcript.srt
+            transcript.txt
+            segments.txt
+            vi-segments.txt
+            vi.srt
+          retention-days: 7
+
+      - name: Synthesize Vietnamese dub (VieNeu)
+        env:
+          TTS_VOICE: ${{ inputs.voice }}
+        run: ./venv/bin/python dub_pipeline.py tts
+
+      - name: Concat dub audio and mux
+        run: |
+          ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c:a pcm_s16le vi_dub.wav
+          ffprobe -v error -show_entries format=duration -of csv=p=0 vi_dub.wav
+          ffmpeg -y -v error -i video.mp4 -i vi_dub.wav \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 128k -shortest dubbed.mp4
+          ls -lh dubbed.mp4 vi_dub.wav
+
+      - name: Upload dubbed video
+        uses: actions/upload-artifact@v4
+        with:
+          name: dubbed-${{ github.run_number }}
+          path: |
+            dubbed.mp4
+            vi_dub.wav
+            vi.srt
+          if-no-files-found: error
+          retention-days: 7
