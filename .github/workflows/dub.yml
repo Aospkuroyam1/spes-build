@@ -11,6 +11,10 @@ on:
         description: "If set, download video.mp4 from this Release tag instead of yt-dlp (datacenter IPs get 403)"
         type: string
         default: ""
+      video_direct_url:
+        description: "Direct URL to video.mp4 (e.g. a sendit.sh temp link); takes precedence over release tag and yt-dlp"
+        type: string
+        default: ""
       voice:
         description: "VieNeu preset voice"
         type: string
@@ -48,8 +52,11 @@ jobs:
         env:
           URL: ${{ inputs.url }}
           RELEASE_TAG: ${{ inputs.video_release_tag }}
+          DIRECT_URL: ${{ inputs.video_direct_url }}
         run: |
-          if [ -n "$RELEASE_TAG" ]; then
+          if [ -n "$DIRECT_URL" ]; then
+            curl -fL -o video.mp4 "$DIRECT_URL"
+          elif [ -n "$RELEASE_TAG" ]; then
             curl -fL -o video.mp4 \
               "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${RELEASE_TAG}.mp4"
           else
