@@ -1,0 +1,93 @@
+name: Whisper ASR playground
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Whisper model (ggml, from ggerganov/whisper.cpp)"
+        type: choice
+        default: small.en
+        options:
+          - tiny.en
+          - base.en
+          - small.en
+          - medium.en
+          - large-v3-turbo-q8_0
+      audio:
+        description: "Audio/video URL or path in this repo (default: JFK sample)"
+        type: string
+        default: "https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav"
+      language:
+        description: "Language code (auto, en, vi, ...)"
+        type: string
+        default: "auto"
+
+permissions:
+  contents: read
+
+jobs:
+  transcribe:
+    name: Transcribe (${{ inputs.model }})
+    runs-on: incredibuild-ubuntu-2204
+    timeout-minutes: 60
+    steps:
+      - name: Checkout spes-build
+        uses: actions/checkout@v4
+
+      - name: Install ffmpeg + build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg cmake build-essential git curl
+
+      - name: Build whisper.cpp
+        run: |
+          git clone --depth=1 https://github.com/ggml-org/whisper.cpp.git wc
+          cmake -S wc -B wc/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build wc/build -j"$(nproc)"
+          ls wc/build/bin
+
+      - name: Download model
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          mkdir -p models
+          curl -fL -o "models/ggml-${MODEL}.bin" \
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${MODEL}.bin"
+          ls -lh models
+
+      - name: Prepare 16 kHz mono wav
+        env:
+          AUDIO: ${{ inputs.audio }}
+        run: |
+          if [ -f "$AUDIO" ]; then
+            SRC="$AUDIO"
+          else
+            SRC="${{ runner.temp }}/input_media"
+            curl -fL -o "$SRC" "$AUDIO"
+          fi
+          ffmpeg -y -v error -i "$SRC" -ar 16000 -ac 1 -c:a pcm_s16le audio16k.wav
+          ls -lh audio16k.wav
+
+      - name: Transcribe
+        env:
+          MODEL: ${{ inputs.model }}
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          BIN=$(find wc/build/bin -type f \( -name whisper-cli -o -name main \) | head -1)
+          echo "whisper binary: $BIN"
+          LANG_ARGS=""
+          if [ "$LANGUAGE" != "auto" ]; then LANG_ARGS="-l $LANGUAGE"; fi
+          "$BIN" -m "models/ggml-${MODEL}.bin" -f audio16k.wav $LANG_ARGS \
+            -t "$(nproc)" -otxt -osrt -ovtt -of transcript
+          echo "===== TRANSCRIPT ====="
+          cat transcript.txt
+          echo "===== SRT ====="
+          cat transcript.srt
+
+      - name: Upload transcript
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcript-${{ inputs.model }}-${{ github.run_number }}
+          path: transcript.*
+          if-no-files-found: error
+          retention-days: 7
