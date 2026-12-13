@@ -43,6 +43,15 @@ jobs:
             -u https://github.com/ArrowOS/android_manifest \
             -b arrow-13.1
           repo sync -c --no-tags --no-clone-bundle -j"$(nproc)" --force-sync
+          df -h .
+          du -sh . .repo 2>/dev/null || true
+          # Runner disk is only ~95G (overlay), far below the ~250G a
+          # normal ArrowOS build uses: drop VCS objects (about half the
+          # synced footprint) and the unused emulator tree before building.
+          rm -rf external/emulator
+          find . -name .git -exec rm -rf {} + 2>/dev/null || true
+          rm -rf .repo
+          df -h .
 
       - name: Clone device tree
         working-directory: ${{ runner.temp }}/arrow13
@@ -56,12 +65,15 @@ jobs:
 
       - name: Build ArrowOS 13 for spes
         working-directory: ${{ runner.temp }}/arrow13
-        env:
-          USE_CCACHE: "1"
-          CCACHE_EXEC: /usr/bin/ccache
+        # No ccache: the cache is not persisted between runs, so it would
+        # only duplicate build outputs and eat into the ~95G disk.
         run: |
           source build/envsetup.sh
           lunch arrow_spes-user
+          # Trees cloned by vendorsetup.sh (kernel/vendor/gapps/device)
+          # also carry .git objects; drop them like the synced tree.
+          find kernel vendor hardware device -name .git -exec rm -rf {} + 2>/dev/null || true
+          df -h .
           mka bacon
 
       - name: Upload ROM artifact
