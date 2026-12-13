@@ -46,13 +46,13 @@ jobs:
           # its .git objects exceeds that and dies mid-sync. Sync in
           # batches of 25 projects and delete each batch's VCS objects
           # right away, so peak usage stays near the worktree size.
-          # Also skip the darwin-x86 prebuilts (never used on Linux).
-          # NOTE: cts must stay synced even though no ROM product uses
-          # it: soong analysis fails with "depends on undefined module
-          # mts-target-sdk-version-current" (defined in cts) otherwise
-          # (run 49103382815).
+          # Also skip cts and the darwin-x86 prebuilts (never used by a
+          # device ROM build). cts is stubbed below: syncing it makes
+          # soong analysis OOM (run 49105849409, soong_build Killed),
+          # skipping it bare breaks analysis on the one cts-defined
+          # defaults module referenced outside cts (run 49103382815).
           repo list -a -p > ../projects.txt
-          grep -v -E '^(prebuilts/bazel/darwin-x86_64|prebuilts/clang/host/darwin-x86|prebuilts/go/darwin-x86)$' \
+          grep -v -E '^(cts|prebuilts/bazel/darwin-x86_64|prebuilts/clang/host/darwin-x86|prebuilts/go/darwin-x86)$' \
             ../projects.txt > ../projects.linux.txt
           mv ../projects.linux.txt ../projects.txt
           wc -l ../projects.txt
@@ -93,6 +93,20 @@ jobs:
             sync_batch
           fi
           echo "=== sync complete"
+          # Stub for the cts-defined defaults module referenced by
+          # packages/modules/Permission (SafetyCenter test resources).
+          # Mirrors platform/cts/Android.bp at android-platform-13.0.0_r14.
+          mkdir -p cts
+          printf '%s\n' \
+            'package {' \
+            '    default_applicable_licenses: ["Android-Apache-2.0"],' \
+            '}' \
+            '' \
+            'java_defaults {' \
+            '    name: "mts-target-sdk-version-current",' \
+            '    target_sdk_version: "10000",' \
+            '    visibility: ["//visibility:public"],' \
+            '}' > cts/Android.bp
           df -h .
           du -sh . 2>/dev/null || true
           find . -name .git -exec rm -rf {} + 2>/dev/null || true
