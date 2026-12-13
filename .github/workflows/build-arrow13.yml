@@ -1,0 +1,75 @@
+name: Build ArrowOS 13 (spes)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ArrowOS 13 (spes)
+    # Incredibuild hosted runner. Ubuntu 22.04 image: Android 13 host
+    # dependencies (libncurses5, libsdl1.2, ...) are not available on 24.04.
+    runs-on: incredibuild-ubuntu-2204
+    timeout-minutes: 360
+    steps:
+      - name: Checkout spes-build
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl device-tree-compiler \
+            flex g++ g++-multilib gcc-multilib git git-lfs gnupg gperf \
+            imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev \
+            liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-utils lz4 pngcrush python3 \
+            rsync squashfs-tools xsltproc zip zlib1g-dev \
+            libelf-dev
+          sudo curl -o /usr/local/bin/repo \
+            https://storage.googleapis.com/git-repo-downloads/repo
+          sudo chmod +x /usr/local/bin/repo
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          df -h .
+
+      - name: Sync ArrowOS 13.1 source
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p arrow13 && cd arrow13
+          repo init --depth=1 \
+            -u https://github.com/ArrowOS/android_manifest \
+            -b arrow-13.1
+          repo sync -c --no-tags --no-clone-bundle -j"$(nproc)" --force-sync
+
+      - name: Clone device tree
+        working-directory: ${{ runner.temp }}/arrow13
+        run: |
+          git clone --depth=1 --branch 13.0 \
+            https://github.com/kuroyam1/device_xiaomi_spes.git \
+            device/xiaomi/spes
+          # lunch (below) sources device/xiaomi/spes/vendorsetup.sh, which
+          # clones kernel/xiaomi/spes (branch main), vendor/xiaomi/spes
+          # (branch 13.0), hardware/xiaomi and vendor/gapps (arrow-13.1).
+
+      - name: Build ArrowOS 13 for spes
+        working-directory: ${{ runner.temp }}/arrow13
+        env:
+          USE_CCACHE: "1"
+          CCACHE_EXEC: /usr/bin/ccache
+        run: |
+          source build/envsetup.sh
+          lunch arrow_spes-user
+          mka bacon
+
+      - name: Upload ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArrowOS13-spes-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/arrow13/out/target/product/spes/*.zip
+            ${{ runner.temp }}/arrow13/out/target/product/spes/*.md5sum
+          if-no-files-found: error
+          retention-days: 14
