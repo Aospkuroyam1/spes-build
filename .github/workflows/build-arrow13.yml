@@ -42,13 +42,44 @@ jobs:
           repo init --depth=1 \
             -u https://github.com/ArrowOS/android_manifest \
             -b arrow-13.1
-          repo sync -c --no-tags --no-clone-bundle -j"$(nproc)" --force-sync
+          # Runner disk is only ~95G (overlay); a plain repo sync plus
+          # its .git objects exceeds that and dies mid-sync. Sync in
+          # batches of 50 projects and delete each batch's VCS objects
+          # right away, so peak usage stays near the worktree size.
+          # Also skip projects a Linux ROM build never uses: cts (test
+          # suite) and the darwin-x86 prebuilts.
+          repo list -a -p > ../projects.txt
+          grep -v -E '^(cts|prebuilts/bazel/darwin-x86_64|prebuilts/clang/host/darwin-x86|prebuilts/go/darwin-x86)$' \
+            ../projects.txt > ../projects.linux.txt
+          mv ../projects.linux.txt ../projects.txt
+          wc -l ../projects.txt
+          mapfile -t projects < ../projects.txt
+          batch_no=0
+          batch=()
+          sync_batch() {
+            batch_no=$((batch_no + 1))
+            echo "=== sync batch $batch_no (${#batch[@]} projects): ${batch[0]} ... ${batch[-1]}"
+            repo sync -c --no-tags --no-clone-bundle -j"$(nproc)" --force-sync "${batch[@]}"
+            for p in "${batch[@]}"; do
+              rm -rf "$p/.git" ".repo/projects/$p" ".repo/projects/$p.git" \
+                     ".repo/project-objects/$p.git"
+            done
+            df -h . | tail -1
+          }
+          for p in "${projects[@]}"; do
+            [ -n "$p" ] || continue
+            batch+=("$p")
+            if [ "${#batch[@]}" -ge 50 ]; then
+              sync_batch
+              batch=()
+            fi
+          done
+          if [ "${#batch[@]}" -gt 0 ]; then
+            sync_batch
+          fi
+          echo "=== sync complete"
           df -h .
-          du -sh . .repo 2>/dev/null || true
-          # Runner disk is only ~95G (overlay), far below the ~250G a
-          # normal ArrowOS build uses: drop VCS objects (about half the
-          # synced footprint) and the unused emulator tree before building.
-          rm -rf external/emulator
+          du -sh . 2>/dev/null || true
           find . -name .git -exec rm -rf {} + 2>/dev/null || true
           rm -rf .repo
           df -h .
