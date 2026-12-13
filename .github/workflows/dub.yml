@@ -7,6 +7,10 @@ on:
         description: "YouTube URL"
         type: string
         default: "https://www.youtube.com/watch?v=ZBJZvT2WCQc"
+      video_release_tag:
+        description: "If set, download video.mp4 from this Release tag instead of yt-dlp (datacenter IPs get 403)"
+        type: string
+        default: ""
       voice:
         description: "VieNeu preset voice"
         type: string
@@ -36,18 +40,24 @@ jobs:
           sudo unzip -o /tmp/deno.zip -d /usr/local/bin
           python3 -m venv venv
           ./venv/bin/pip install -q --upgrade pip
-          ./venv/bin/pip install -q "yt-dlp[ejs]" vieneu deep-translator
+          ./venv/bin/pip install -q yt-dlp yt-dlp-ejs vieneu deep-translator
           yt-dlp --version || ./venv/bin/yt-dlp --version
           deno --version | head -1
 
       - name: Download audio + video (720p)
         env:
           URL: ${{ inputs.url }}
+          RELEASE_TAG: ${{ inputs.video_release_tag }}
         run: |
-          ./venv/bin/yt-dlp --js-runtimes deno --remote-components ejs:github \
-            --extractor-args "youtube:player_client=web,mweb,android" \
-            -f "bv*[height<=720]+ba/b[height<=720]/b" \
-            --merge-output-format mp4 -o "video.%(ext)s" "$URL"
+          if [ -n "$RELEASE_TAG" ]; then
+            curl -fL -o video.mp4 \
+              "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${RELEASE_TAG}.mp4"
+          else
+            ./venv/bin/yt-dlp --js-runtimes deno --remote-components ejs:github \
+              --extractor-args "youtube:player_client=web,mweb,android" \
+              -f "bv*[height<=720]+ba/b[height<=720]/b" \
+              --merge-output-format mp4 -o "video.%(ext)s" "$URL"
+          fi
           ls -lh video.*
 
       - name: Build whisper.cpp and transcribe
